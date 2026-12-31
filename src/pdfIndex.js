@@ -12,7 +12,7 @@
   const STOP = new Set(
     ('de la que el en y a los del se las por un para con no una su al lo como mas pero sus le ya o este si porque esta entre cuando muy sin sobre tambien me hasta hay donde quien desde todo nos durante todos uno les ni contra otros ese eso ante ellos e esto antes algunos que unos yo otro otras otra tanto esa estos mucho quienes nada muchos cual poco ella estar estas algunas algo es son ser fue cuales como ' +
       'the of and to in is that for it as was with be by on not he this are or his from at which but have an had they you were their one all we can her has there been if more when will would who so no what how ' +
-      'tipo enunciado opciones numeradas opcion unica multiple correcta correctas respuesta respuestas pregunta preguntas texto libre seleccionado usuario').split(/\s+/),
+      'campo hueco tipo enunciado opciones numeradas opcion unica multiple correcta correctas respuesta respuestas pregunta preguntas texto libre seleccionado usuario').split(/\s+/),
   );
 
   function tokenize(text) {

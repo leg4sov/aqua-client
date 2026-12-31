@@ -18,23 +18,24 @@ function loadBackground({ store = {}, fetchImpl }) {
   const ev = { onMessage: listeners(), onCommand: listeners(), onClicked: listeners(), onRemoved: listeners() };
   let panelOpened = 0;
   const sent = [];
+  const beats = [];
   const api = {
     runtime: { id: 'aqua-test', getURL: (p) => `chrome-extension://aqua-test/${p}`, onMessage: ev.onMessage, openOptionsPage: async () => {} },
     commands: { onCommand: ev.onCommand },
     action: { onClicked: ev.onClicked, setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
     tabs: { onRemoved: ev.onRemoved, query: async () => [{ id: 1 }], sendMessage: async (id, m) => { sent.push([id, m]); if (m.type === 'AQUA_PING') throw new Error('no receiver'); return { ok: true }; } },
     scripting: { executeScript: async (o) => { sent.push(['inject', o.files, o.args]); } },
-    storage: { onChanged: { addListener() {} }, local: { get: async (keys) => Object.fromEntries([].concat(keys).filter((k) => k in store).map((k) => [k, store[k]])), set: async (o) => Object.assign(store, o), remove: async (k) => delete store[k], setAccessLevel: async () => {} } },
+    storage: { onChanged: { addListener() {} }, session: { get: async () => ({ 'aqua.unlocked': true }), set: async (o) => { if (o['aqua.beat']) beats.push(o); } }, local: { get: async (keys) => Object.fromEntries([].concat(keys).filter((k) => k in store).map((k) => [k, store[k]])), set: async (o) => Object.assign(store, o), remove: async (k) => delete store[k], setAccessLevel: async () => {} } },
   };
   const { IDBFactory } = require('fake-indexeddb');
-  const context = { indexedDB: new IDBFactory(), chrome: api, fetch: async (u) => (String(u).endsWith('styles.css') ? { text: async () => 'css' } : fetchImpl(...arguments)), console, setTimeout, clearTimeout, AbortController, crypto: globalThis.crypto, URL };
+  const context = { indexedDB: new IDBFactory(), chrome: api, fetch: async (u) => (String(u).endsWith('styles.css') ? { text: async () => 'css' } : fetchImpl(...arguments)), console, setTimeout, clearTimeout, setInterval, clearInterval, AbortController, crypto: globalThis.crypto, URL };
   context.fetch = async (u, init) => (String(u).endsWith('styles.css') ? { text: async () => 'body{}' } : fetchImpl(u, init));
   context.importScripts = (...files) => files.forEach((f) => vm.runInContext(src(f), context, { filename: f }));
   context.globalThis = context;
   vm.createContext(context);
   vm.runInContext(src('background.js'), context, { filename: 'background.js' });
   const send = (msg, sender) => new Promise((res) => ev.onMessage.l.forEach((f) => f(msg, { id: 'aqua-test', ...sender }, res)));
-  return { ev, sent, send, store, indexedDB: context.indexedDB };
+  return { ev, sent, beats, send, store, indexedDB: context.indexedDB };
 }
 
 test('background: el atajo de activar inyecta los archivos y muestra el panel; el de ocultar lo oculta', async () => {
@@ -185,4 +186,18 @@ test('background: el atajo de IA local cambia el proveedor, muestra el aviso dis
   assert.equal(b.sent.filter((s) => s[0] === 'inject' && s[2]).at(-1)[2][0], 'Online');
   const st = await b.send({ type: 'AQUA_GET_STATE' }, { tab: { id: 1 } });
   assert.equal(st.provider, 'gemini');
+});
+
+test('background: late cada 20 s mientras espera a la IA y para al terminar', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let release;
+  const b = loadBackground({ store: { 'aqua.apiKey': 'FAKE_KEY_FOR_TESTS_0123456789' }, fetchImpl: () => new Promise((r) => { release = () => r(geminiOk({ status: 'confirmed', answer_text: 'ok' })); }) });
+  const p = b.send({ type: 'AQUA_ASK', requestId: 'r1', mode: 'long', text: 'hola', meta: { type: 'free', optionCount: 0 } }, { tab: { id: 1 } });
+  await settle();
+  t.mock.timers.tick(60000);
+  assert.equal(b.beats.length, 3);
+  release();
+  assert.equal((await p).ok, true);
+  t.mock.timers.tick(60000);
+  assert.equal(b.beats.length, 3);
 });

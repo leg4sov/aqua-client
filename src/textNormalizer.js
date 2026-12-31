@@ -26,6 +26,16 @@
 
   // Patrones deliberadamente conservadores: en contenidos técnicos hay IPs, MACs y hashes legítimos
   // que NO deben destruirse. Solo se redactan datos con forma inequívoca de secreto/dato personal.
+  // «usuario@equipo» de un comando no es un correo: ssh root@srv.lan, scp x root@10.0.0.1:/tmp…
+  function isRemoteLogin(m, offset, all) {
+    const before = all.slice(Math.max(0, offset - 120), offset);
+    const after = all.slice(offset + m.length);
+    if (/^git@/.test(m) && after[0] === ':') return true; // git@github.com:usuario/repo.git
+    if (/\b(?:scp|rsync)\b[^\n]*$/.test(before) && /^:\S/.test(after)) return true; // rsync -av a/ root@srv.com:backup
+    if (/\b(?:ServerAdmin|(?:CREATE|ALTER|DROP)\s+USER)\s+["']?$/i.test(before)) return true; // Apache y SQL
+    return /\.(lan|local|localdomain|internal|home)$/i.test(m) || /^:[/~]/.test(all.slice(offset + m.length)) || /\b(?:ssh|sftp|ssh-copy-id)(?:[ \t]+-\S+(?:[ \t]+[\w./~-]+)?)*[ \t]+["']?$/.test(all.slice(Math.max(0, offset - 120), offset));
+  }
+
   const REDACTIONS = [
     { type: 'clave_api', re: /AIza[0-9A-Za-z_\-]{30,}/g, to: '[CLAVE]' },
     { type: 'jwt', re: /\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\b/g, to: '[TOKEN]' },
@@ -33,12 +43,14 @@
     {
       type: 'secreto_etiquetado',
       re: /\b(contraseña|contrasena|password|passwd|pwd|token|sesskey|api[ _-]?key|secret[oa]?|cookie)\b(\s*[:=]\s*)(?!\[)(\S+)/gi,
-      to: (m, k, sep) => `${k}${sep}[REDACTADO]`,
+      // «token: unidad mínima del…» es una definición: palabra solo de letras seguida de más texto en la misma línea.
+      // ponytail: una clave solo de letras escrita tras «:» y seguida de texto no se tapa; con «=» se tapa siempre.
+      to: (m, k, sep, v, offset, all) => (sep.includes(':') && /^\p{L}+$/u.test(v) && /^[ \t]+\p{L}/u.test(all.slice(offset + m.length)) ? m : `${k}${sep}[REDACTADO]`),
     },
-    { type: 'email', re: /[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/g, to: '[EMAIL]' },
+    { type: 'email', re: /[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/g, to: (m, offset, all) => (isRemoteLogin(m, offset, all) ? m : '[EMAIL]') },
     { type: 'dni_nie', re: /\b(?:\d{8}|[XYZxyz]\d{7})[- ]?[A-Za-z]\b/g, to: '[ID]' },
     { type: 'iban', re: /\bES\d{2}(?:[ ]?\d{4}){5}\b/g, to: '[IBAN]' },
-    { type: 'telefono', re: /(?<![\d.])(?:\+34[ -]?)?[6-9]\d{2}[ -]?\d{3}[ -]?\d{3}(?![\d.])/g, to: '[TELÉFONO]' },
+    { type: 'telefono', re: /(?<![\d.])(?:\+34[ -]?)?[6-9]\d{2}[ -]?\d{3}[ -]?\d{3}(?![\d.])(?!\s*(?:bytes?|bits?|[KMGT]i?B|B|Hz|bps)\b)/g, to: '[TELÉFONO]' },
   ];
 
   function redactSensitive(text) {
@@ -47,8 +59,9 @@
     for (const r of REDACTIONS) {
       let count = 0;
       out = out.replace(r.re, (...args) => {
-        count++;
-        return typeof r.to === 'function' ? r.to(...args) : r.to;
+        const to = typeof r.to === 'function' ? r.to(...args) : r.to;
+        if (to !== args[0]) count++;
+        return to;
       });
       if (count) redactions.push({ type: r.type, count });
     }

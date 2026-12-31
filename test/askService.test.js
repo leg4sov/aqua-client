@@ -296,7 +296,7 @@ test('clave de reserva: también si la principal es rechazada (AUTH); otros erro
   const bad = async (u, init) => { used.push(init.headers['x-goog-api-key']); return httpError(500, 'boom', 'INTERNAL'); };
   const r2 = await backupSvc(bad, [KEY_A, KEY_B]).handleAsk(msg(), 1);
   assert.equal(r2.ok, false);
-  assert.deepEqual(used, [KEY_A]); // un error del servidor no gasta la reserva
+  assert.deepEqual(used, [KEY_A, KEY_A]); // un error del servidor se repite una vez, sin gastar la reserva
 });
 
 test('clave de reserva: si fallan las dos se devuelve el error; sin reserva todo igual; solo la reserva también vale', async () => {

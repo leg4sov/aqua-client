@@ -16,8 +16,10 @@
     return `${API_BASE}/models/${m}:generateContent`;
   }
 
-  function buildRequestBody({ systemPrompt, userText, responseSchema, maxOutputTokens, image, tools }) {
-    const generationConfig = { temperature: 0.2, maxOutputTokens: maxOutputTokens || 4096 };
+  function buildRequestBody({ model, systemPrompt, userText, responseSchema, maxOutputTokens, image, tools }) {
+    const generationConfig = { temperature: 0.2, maxOutputTokens: maxOutputTokens || 8192 }; // el razonamiento interno también cuenta en este tope
+    // Gemini 3+ (salvo Lite, que ya va al mínimo) razona en nivel medio por defecto: en bajo responde antes y no se come el tope.
+    if (/^(models\/)?gemini-([3-9]|\d{2,})(\.\d+)?-(?!.*lite)/.test(model || '')) generationConfig.thinkingConfig = { thinkingLevel: 'low' };
     if (responseSchema) {
       generationConfig.responseMimeType = 'application/json';
       generationConfig.responseSchema = responseSchema;

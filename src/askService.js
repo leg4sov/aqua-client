@@ -9,6 +9,10 @@
   const validator = isNode ? require('./answerValidator') : A.answerValidator;
 
   const TYPES = ['single', 'multi', 'short', 'open', 'other', 'free', 'select', 'order', 'fill'];
+  // Fallos pasajeros de Gemini: se repite UNA vez. Cuota, clave o petición incorrecta no se repiten (fallarían igual).
+  const RETRYABLE = ['SERVER', 'NETWORK', 'TIMEOUT', 'EMPTY_RESPONSE', 'INVALID_RESPONSE', 'TRUNCATED'];
+  const RETRY_DELAY_MS = 1500;
+  const SLOW_TIMEOUT_MS = 60000; // mínimo de espera para respuestas largas, imágenes y enlaces web
   const MAX_REF_CHARS = 9000;
   const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
   const IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -111,6 +115,7 @@
         const web = !local && w && w.enabled && w.urls.length ? { urls: w.urls, search: w.search } : null; // en local no hay herramientas web
         webOn = !!web;
         const nonce = (deps.nonce || randomNonce)();
+        const timeoutMs = m.mode === 'long' || m.mode === 'image' || web ? Math.max(settings.timeoutMs, SLOW_TIMEOUT_MS) : settings.timeoutMs;
         // Una vuelta completa: pedir, leer el JSON y validarlo. Con webOn=false no se envían ni enlaces ni herramientas.
         const attempt = async (withWeb) => {
           const userText = prompts.buildUserMessage({ web: withWeb ? web : null, reference, text: prepared.text, mode: m.mode, meta: m.meta, nonce });
@@ -121,7 +126,7 @@
             r = await deps.local.generate({ ...common, url: settings.local.url, model: settings.local.model, timeoutMs: settings.local.timeoutMs, temperature: ['quiz', 'select', 'order', 'fill'].includes(m.mode) ? 0.1 : 0.6 });
           } else {
             const tools = withWeb ? [{ url_context: {} }, ...(web.search ? [{ google_search: {} }] : [])] : undefined;
-            const x = await withKeys(apiKey, apiKey2, (key) => deps.gemini.generate({ ...common, apiKey: key, model: settings.model, timeoutMs: settings.timeoutMs, image: m.image, tools }));
+            const x = await withKeys(apiKey, apiKey2, (key) => deps.gemini.generate({ ...common, apiKey: key, model: settings.model, timeoutMs, image: m.image, tools }));
             r = x.r;
             usedBackup = x.usedBackup;
           }
@@ -148,9 +153,11 @@
           out = await attempt(!!web);
         } catch (e) {
           // Con herramientas web algunos modelos devuelven texto ilegible o vacío: se repite UNA vez sin enlaces en vez de dar error.
-          if (!web || !(e instanceof AquaError) || !['INVALID_RESPONSE', 'EMPTY_RESPONSE', 'TRUNCATED'].includes(e.code)) throw e;
-          webDropped = true;
-          out = await attempt(false);
+          if (local || !(e instanceof AquaError) || !RETRYABLE.includes(e.code)) throw e;
+          webDropped = !!web && ['INVALID_RESPONSE', 'EMPTY_RESPONSE', 'TRUNCATED'].includes(e.code);
+          if (!webDropped) await new Promise((r) => setTimeout(r, deps.retryDelayMs === undefined ? RETRY_DELAY_MS : deps.retryDelayMs));
+          if (controller.signal.aborted) throw new AquaError('CANCELLED');
+          out = await attempt(!!web && !webDropped);
         }
         const { r, usedBackup, answer } = out;
         const webInfo = !web ? null : webDropped ? { downgraded: 'web', linksRead: 0, linksFailed: 0, searches: 0, links: web.urls.length, tokens: (r.usage && r.usage.totalTokenCount) || 0 } : { ...(r.web || {}), links: web.urls.length, tokens: (r.web && r.web.totalTokens) || (r.usage && r.usage.totalTokenCount) || 0 };

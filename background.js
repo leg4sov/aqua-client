@@ -64,6 +64,18 @@ async function broadcastUnlocked() {
 const docService = docStore.createDocService(docStore.createDocStore({ indexedDB }));
 const service = askService.createAskService({ getConfig, gemini: geminiClient, local: localClient, docs: docService });
 
+// El navegador apaga el background tras ~30 s sin eventos, aunque haya una petición en curso, y la respuesta se pierde.
+// Mientras se espera a la IA, un latido cada 20 s en storage.session (con quien lo escuche) reinicia ese contador en Firefox y Chrome.
+api.storage.onChanged.addListener(() => {});
+async function keepAlive(run) {
+  const beat = setInterval(() => api.storage.session && api.storage.session.set({ 'aqua.beat': Date.now() }).catch(() => {}), 20000);
+  try {
+    return await run();
+  } finally {
+    clearInterval(beat);
+  }
+}
+
 let cssCache = null;
 async function getCss() {
   if (cssCache === null) {
@@ -213,10 +225,10 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return { ok: true };
       case 'AQUA_ASK':
         if (tabId === undefined) return { ok: false, error: E.toPlain(new E.AquaError('FORBIDDEN_SENDER')) };
-        return service.handleAsk(msg, tabId);
+        return keepAlive(() => service.handleAsk(msg, tabId));
       case 'AQUA_IMG_READ':
         if (tabId === undefined) return { ok: false, error: E.toPlain(new E.AquaError('FORBIDDEN_SENDER')) };
-        return service.handleImageRead(msg, tabId);
+        return keepAlive(() => service.handleImageRead(msg, tabId));
       case 'AQUA_CANCEL':
         if (tabId !== undefined && typeof msg.requestId === 'string') service.cancel(tabId, msg.requestId);
         return { ok: true };

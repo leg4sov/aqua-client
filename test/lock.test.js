@@ -41,10 +41,10 @@ function loadBackground() {
     action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
     tabs: { onRemoved: { addListener() {} }, query: async () => [{ id: 7 }], sendMessage: async (id, m) => { sent.push([id, m]); return { ok: true }; } },
     scripting: { executeScript: async () => {} },
-    storage: { local: { get: async (k) => Object.fromEntries([].concat(k).filter((x) => x in store).map((x) => [x, store[x]])), set: async (o) => Object.assign(store, o), setAccessLevel: async () => {} }, session },
+    storage: { local: { get: async (k) => Object.fromEntries([].concat(k).filter((x) => x in store).map((x) => [x, store[x]])), set: async (o) => Object.assign(store, o), setAccessLevel: async () => {} }, session, onChanged: { addListener() {} } },
   };
   const { IDBFactory } = require('fake-indexeddb');
-  const context = { indexedDB: new IDBFactory(), chrome: api, fetch: async () => geminiOk({}), console, setTimeout, clearTimeout, AbortController, crypto: globalThis.crypto, TextEncoder, URL };
+  const context = { indexedDB: new IDBFactory(), chrome: api, fetch: async () => geminiOk({}), console, setTimeout, clearTimeout, setInterval, clearInterval, AbortController, crypto: globalThis.crypto, TextEncoder, URL };
   context.importScripts = (...files) => files.forEach((f) => vm.runInContext(src(f), context, { filename: f }));
   context.globalThis = context;
   vm.createContext(context);

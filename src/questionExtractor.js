@@ -6,6 +6,7 @@
 
   const BLOCK = new Set(['P', 'DIV', 'LI', 'UL', 'OL', 'PRE', 'TABLE', 'TR', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'SECTION', 'ARTICLE']);
   const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'INPUT', 'SELECT', 'TEXTAREA', 'BUTTON']);
+  const HIDDEN = /(?:^|\s)(?:accesshide|sr-only|visually-hidden)(?:\s|$)/;
   const LIMITED_TYPES = ['match', 'multianswer', 'ddwtos', 'gapselect', 'ddimageortext', 'ddmarker', 'calculated'];
 
   function elementText(node) {
@@ -26,7 +27,7 @@
         if (!n.disabled && !n.readOnly) ctx.parts.push(` [CAMPO ${++ctx.fields}] `); // hueco de texto: misma numeración que textInputs()
         return;
       }
-      if (SKIP.has(tag)) return;
+      if (SKIP.has(tag) || HIDDEN.test(n.getAttribute('class') || '')) return; // incluye etiquetas ocultas de accesibilidad («Respuesta»)
       if (tag === 'IMG') {
         const alt = (n.getAttribute('alt') || '').trim();
         ctx.parts.push(alt ? ` [imagen: ${alt}] ` : ' [imagen] ');

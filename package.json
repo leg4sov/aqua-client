@@ -1,12 +1,13 @@
 {
   "name": "aqua-client",
-  "version": "0.18.3",
+  "version": "0.18.5",
   "private": true,
   "description": "Aqua: study panel for Moodle quizzes (Manifest V3, Gemini API)",
   "license": "MIT",
   "scripts": {
     "test": "node --test --test-reporter=spec \"test/*.test.js\"",
     "build": "node scripts/build.mjs",
+    "pack:chrome": "npm run build && cd dist/chrome && zip -qr ../aqua-chrome.zip .",
     "lint:firefox": "npm run build && web-ext lint -s dist/firefox",
     "start:firefox": "npm run build && web-ext run -s dist/firefox",
     "check": "npm test && npm run lint:firefox",
